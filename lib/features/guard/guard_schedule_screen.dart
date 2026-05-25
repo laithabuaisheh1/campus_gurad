@@ -221,3 +221,4 @@ class GuardScheduleScreen extends StatelessWidget {
     return DateFormat('EEE, MMM d').format(now);
   }
 }
+// ───────── TODAY LABEL ─────────
