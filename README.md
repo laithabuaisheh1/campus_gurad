@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # campus_guard
 
 A new Flutter project.
@@ -14,3 +15,6 @@ A few resources to get you started if this is your first Flutter project:
 For help getting started with Flutter development, view the
 [online documentation](https://docs.flutter.dev/), which offers tutorials,
 samples, guidance on mobile development, and a full API reference.
+=======
+# campus_gurad
+>>>>>>> a0abefa6196ea4d564be9b246b2bcab453045e48
