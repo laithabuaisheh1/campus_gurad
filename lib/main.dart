@@ -2,6 +2,7 @@ import 'package:campus_guard/features/auth/login_screen.dart';
 import 'package:campus_guard/features/face_verification/face_scan_screen.dart';
 import 'package:campus_guard/features/guard/guard_home_screen.dart';
 import 'package:campus_guard/features/map/map_screen.dart';
+import 'package:campus_guard/features/sos/sos_alerts_screen.dart';
 import 'package:campus_guard/features/splash/splash_screan.dart';
 import 'package:campus_guard/features/supervisor/supervisor_dashboard.dart';
 import 'package:campus_guard/providers/auth_provider.dart';
@@ -45,6 +46,7 @@ class CampusGuardApp extends StatelessWidget {
           '/sos': (context) => const SosScreen(),
           '/faceid': (context) => const FaceScanScreen(),
           '/map': (context) => const MapScreen(),
+          '/sos_alerts': (context) => const SosAlertsScreen(),
           // ignore: equal_keys_in_map
           // Placeholder for SupervisorHomeScreen
         },

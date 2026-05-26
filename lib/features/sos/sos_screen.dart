@@ -1,5 +1,31 @@
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 import '../../core/constants/colors.dart';
+import '../../core/services/sos_service.dart';
+
+// ignore: unused_element
+Future<Position> _getLocation() async {
+  bool serviceEnabled;
+  LocationPermission permission;
+
+  serviceEnabled = await Geolocator.isLocationServiceEnabled();
+
+  if (!serviceEnabled) {
+    throw Exception('Location services are disabled.');
+  }
+
+  permission = await Geolocator.checkPermission();
+
+  if (permission == LocationPermission.denied) {
+    permission = await Geolocator.requestPermission();
+  }
+
+  if (permission == LocationPermission.deniedForever) {
+    throw Exception('Location permissions are permanently denied.');
+  }
+
+  return await Geolocator.getCurrentPosition();
+}
 
 class SosScreen extends StatefulWidget {
   const SosScreen({super.key});
@@ -13,12 +39,11 @@ class _SosScreenState extends State<SosScreen>
   late AnimationController _pulseController;
   late Animation<double> _pulseAnim;
 
-  // Dummy SOS data (replace with Firestore later)
-  final Map<String, String> _sosData = {
-    'guardName': 'Ahmed Ali',
-    'time': '11:30',
-    'location': 'IT',
-  };
+  // ignore: unused_field
+  final SosService _sosService = SosService();
+
+  // ignore: unused_field
+  bool _isSending = false;
 
   @override
   void initState() {
@@ -111,11 +136,11 @@ class _SosScreenState extends State<SosScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _buildInfoRow('Guard Name', _sosData['guardName']!),
+                  _buildInfoRow('Guard Name', 'Current Guard'),
                   const SizedBox(height: 14),
-                  _buildInfoRow('Time', _sosData['time']!),
+                  _buildInfoRow('Time', 'Emergency Active'),
                   const SizedBox(height: 14),
-                  _buildInfoRow('Location', _sosData['location']!),
+                  _buildInfoRow('Location', 'IT Building'),
                 ],
               ),
             ),
@@ -233,43 +258,52 @@ class _SosScreenState extends State<SosScreen>
     );
   }
 
-  void _handleSendBackup(BuildContext context) {
+  void _handleSendBackup(BuildContext context) async {
     showDialog(
       context: context,
       builder: (_) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Row(
-          children: [
-            Icon(Icons.local_police, color: AppColors.primary),
-            SizedBox(width: 8),
-            Text('Send Backup', style: TextStyle(fontWeight: FontWeight.bold)),
-          ],
+        title: const Text(
+          'Send SOS Alert',
+          style: TextStyle(fontWeight: FontWeight.bold),
         ),
-        content: Text(
-          'Sending backup to ${_sosData['guardName']} at ${_sosData['location']}.',
-          style: const TextStyle(color: Colors.black54),
+        content: const Text(
+          'Are you sure you want to send an emergency alert?',
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel', style: TextStyle(color: Colors.black54)),
+            child: const Text('Cancel'),
           ),
           ElevatedButton(
-            onPressed: () {
+            onPressed: () async {
               Navigator.pop(context);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('✅ Backup sent successfully!'),
-                  backgroundColor: Colors.green,
-                  behavior: SnackBarBehavior.floating,
-                ),
+
+              setState(() {
+                _isSending = true;
+              });
+
+              final position = await _getLocation();
+
+              await _sosService.sendSOS(
+                guardName: 'Guard',
+                latitude: position.latitude,
+                longitude: position.longitude,
               );
+              setState(() {
+                _isSending = false;
+              });
+
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('🚨 SOS Sent Successfully'),
+                    backgroundColor: Colors.red,
+                  ),
+                );
+              }
             },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primary,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            ),
-            child: const Text('Confirm', style: TextStyle(color: Colors.white)),
+            child: const Text('Send'),
           ),
         ],
       ),
@@ -285,7 +319,10 @@ class _SosScreenState extends State<SosScreen>
           children: [
             Icon(Icons.cancel_outlined, color: Colors.grey),
             SizedBox(width: 8),
-            Text('Dismiss Alert', style: TextStyle(fontWeight: FontWeight.bold)),
+            Text(
+              'Dismiss Alert',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
           ],
         ),
         content: const Text(
@@ -295,7 +332,10 @@ class _SosScreenState extends State<SosScreen>
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel', style: TextStyle(color: Colors.black54)),
+            child: const Text(
+              'Cancel',
+              style: TextStyle(color: Colors.black54),
+            ),
           ),
           ElevatedButton(
             onPressed: () {
@@ -304,7 +344,9 @@ class _SosScreenState extends State<SosScreen>
             },
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.black,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
             ),
             child: const Text('Dismiss', style: TextStyle(color: Colors.white)),
           ),
@@ -336,7 +378,8 @@ class _AlarmPainter extends CustomPainter {
     final domePath = Path()
       ..addArc(
         Rect.fromCenter(center: Offset(cx, cy + 10), width: 80, height: 80),
-        3.14159, 3.14159,
+        3.14159,
+        3.14159,
       );
     canvas.drawPath(domePath, paint);
 
@@ -356,13 +399,13 @@ class _AlarmPainter extends CustomPainter {
       ..strokeCap = StrokeCap.round;
 
     final rays = [
-      [cx - 52, cy - 10, cx - 38, cy - 4],  // left
-      [cx + 52, cy - 10, cx + 38, cy - 4],  // right
+      [cx - 52, cy - 10, cx - 38, cy - 4], // left
+      [cx + 52, cy - 10, cx + 38, cy - 4], // right
       [cx - 46, cy - 28, cx - 34, cy - 18], // upper left
       [cx + 46, cy - 28, cx + 34, cy - 18], // upper right
       [cx - 28, cy - 48, cx - 20, cy - 34], // top left
       [cx + 28, cy - 48, cx + 20, cy - 34], // top right
-      [cx, cy - 54, cx, cy - 38],            // top center
+      [cx, cy - 54, cx, cy - 38], // top center
     ];
 
     for (final r in rays) {

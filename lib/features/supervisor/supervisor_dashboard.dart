@@ -127,53 +127,7 @@ class _HomeTab extends StatelessWidget {
           // SOS Card
           _DarkFeatureCard(
             fallbackChild: const _SOSFallback(),
-            onTap: () => showDialog(
-              context: context,
-              builder: (_) => AlertDialog(
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                title: const Row(
-                  children: [
-                    Icon(Icons.warning_amber_rounded, color: AppColors.primary),
-                    SizedBox(width: 8),
-                    Text(
-                      'Campus Emergency',
-                      style: TextStyle(
-                        color: AppColors.primary,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ],
-                ),
-                content: const Text(
-                  'View active SOS alerts from security guards?',
-                  style: TextStyle(color: Colors.black54),
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: const Text(
-                      'Cancel',
-                      style: TextStyle(color: Colors.black54),
-                    ),
-                  ),
-                  ElevatedButton(
-                    onPressed: () => Navigator.pop(context),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primary,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                    child: const Text(
-                      'View Alerts',
-                      style: TextStyle(color: Colors.white),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+            onTap: () => Navigator.pushNamed(context, '/sos_alerts'),
           ),
           const SizedBox(height: 16),
         ],

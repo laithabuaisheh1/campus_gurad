@@ -43,7 +43,7 @@ class GuardScheduleScreen extends StatelessWidget {
         ],
       ),
 
-      // 🔥 STREAM
+      //  STREAM
       body: StreamBuilder<QuerySnapshot>(
         stream: FirebaseFirestore.instance
             .collection('schedules')
@@ -51,29 +51,29 @@ class GuardScheduleScreen extends StatelessWidget {
             //.orderBy('date')
             .snapshots(),
         builder: (context, snapshot) {
-          // ⏳ loading
+          //  loading
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(
               child: CircularProgressIndicator(color: AppColors.primary),
             );
           }
 
-          // ❌ error
+          //  error
           if (snapshot.hasError) {
             return _buildErrorState();
           }
 
           final docs = snapshot.data?.docs ?? [];
 
-          // 📭 empty
+          //  empty
           if (docs.isEmpty) {
             return _buildEmptyState();
           }
 
-          // 🧠 group
+          // \ group
           final grouped = _groupByDay(docs);
 
-          // 🔥 ترتيب الأيام
+         
           final sortedKeys = grouped.keys.toList()
             ..sort((a, b) {
               if (a == 'Today') return -1;
@@ -221,4 +221,3 @@ class GuardScheduleScreen extends StatelessWidget {
     return DateFormat('EEE, MMM d').format(now);
   }
 }
-// ───────── TODAY LABEL ─────────
