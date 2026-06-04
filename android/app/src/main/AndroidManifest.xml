@@ -32,6 +32,11 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+
+        <meta-data
+            android:name="com.google.android.geo.API_KEY"
+            android:value="AIzaSyB5zW8D7ESXYl54vlePZuBYcKd4222LrQY"/>
+            
     </application>
     <uses-permission android:name="android.permission.CAMERA"/>
     <!-- Required to query activities that can process text, see:

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../core/constants/colors.dart';
+import '../../models/schedule_model.dart' show ScheduleModel;
 
 class SupervisorScheduleScreen extends StatelessWidget {
   const SupervisorScheduleScreen({super.key});
@@ -85,16 +86,21 @@ class SupervisorScheduleScreen extends StatelessWidget {
   }
 
   // ── Group by day ──────────────────────────────────────────
-  Map<String, List<Map<String, dynamic>>> _groupByDay(
+  Map<String, List<ScheduleModel>> _groupByDay(
     List<QueryDocumentSnapshot> docs,
   ) {
-    final Map<String, List<Map<String, dynamic>>> grouped = {};
+    final Map<String, List<ScheduleModel>> grouped = {};
+
     for (final doc in docs) {
-      final data = doc.data() as Map<String, dynamic>;
-      data['docId'] = doc.id;
-      final day = data['day'] as String? ?? 'Unknown';
-      grouped.putIfAbsent(day, () => []).add(data);
+      final schedule = ScheduleModel.fromDoc(doc);
+
+      final day = schedule.day.isNotEmpty ? schedule.day : 'Unknown';
+
+      grouped.putIfAbsent(day, () => []);
+
+      grouped[day]!.add(schedule);
     }
+
     return grouped;
   }
 
@@ -102,7 +108,7 @@ class SupervisorScheduleScreen extends StatelessWidget {
   Widget _buildDaySection(
     BuildContext context,
     String day,
-    List<Map<String, dynamic>> shifts,
+    List<ScheduleModel> shifts,
   ) {
     final bool isToday = day == 'Today';
     return Column(
@@ -146,14 +152,15 @@ class SupervisorScheduleScreen extends StatelessWidget {
   // ── Shift card ────────────────────────────────────────────
   Widget _buildShiftCard(
     BuildContext context,
-    Map<String, dynamic> data,
+    ScheduleModel data,
     bool isToday,
   ) {
-    final docId = data['docId'] as String;
-    final guardName = data['guardName'] as String? ?? '-';
-    final area = data['area'] as String? ?? '-';
-    final shift = data['shift'] as String? ?? '-';
-    final note = data['note'] as String?;
+    final docId = data.docId as String;
+    final guardName = data.guardName as String? ?? '-';
+    final area = data.area as String? ?? '-';
+    final shift = data.shift as String? ?? '-';
+    // ignore: unnecessary_cast
+    final note = data.note as String?;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -349,7 +356,7 @@ class SupervisorScheduleScreen extends StatelessWidget {
   void _showEditScheduleDialog(
     BuildContext context,
     String docId,
-    Map<String, dynamic> data,
+    ScheduleModel data,
   ) {
     _showScheduleDialog(
       context,
@@ -364,18 +371,17 @@ class SupervisorScheduleScreen extends StatelessWidget {
     BuildContext context, {
     required String title,
     String? docId,
-    Map<String, dynamic>? existing,
+    ScheduleModel? existing,
   }) {
-    final guardIdCtrl = TextEditingController(text: existing?['guardId'] ?? '');
-    final guardNameCtrl = TextEditingController(
-      text: existing?['guardName'] ?? '',
+    final nationalIdCtrl = TextEditingController(
+      text: existing?.nationalId ?? '',
     );
-    final areaCtrl = TextEditingController(text: existing?['area'] ?? '');
-    final shiftCtrl = TextEditingController(text: existing?['shift'] ?? '');
-    final dateCtrl = TextEditingController(text: existing?['date'] ?? '');
-    final noteCtrl = TextEditingController(text: existing?['note'] ?? '');
+    final areaCtrl = TextEditingController(text: existing?.area ?? '');
+    final shiftCtrl = TextEditingController(text: existing?.shift ?? '');
+    final dateCtrl = TextEditingController(text: existing?.date ?? '');
+    final noteCtrl = TextEditingController(text: existing?.note ?? '');
 
-    String selectedDay = existing?['day'] ?? 'Today';
+    String selectedDay = existing?.day ?? 'Today';
     final days = [
       'Today',
       'Tomorrow',
@@ -423,24 +429,12 @@ class SupervisorScheduleScreen extends StatelessWidget {
                 children: [
                   // Guard ID
                   _dialogField(
-                    controller: guardIdCtrl,
-                    label: 'Guard UID',
+                    controller: nationalIdCtrl,
+                    label: 'Guard National ID',
                     icon: Icons.badge_outlined,
-                    hint: 'Firebase UID of the guard',
+                    hint: 'Enter guard national ID',
                     validator: (v) => v!.isEmpty ? 'Required' : null,
                   ),
-                  const SizedBox(height: 12),
-
-                  // Guard Name
-                  _dialogField(
-                    controller: guardNameCtrl,
-                    label: 'Guard Name',
-                    icon: Icons.person_outline,
-                    hint: 'e.g. Ahmad Ali',
-                    validator: (v) => v!.isEmpty ? 'Required' : null,
-                  ),
-                  const SizedBox(height: 12),
-
                   // Area
                   _dialogField(
                     controller: areaCtrl,
@@ -457,7 +451,7 @@ class SupervisorScheduleScreen extends StatelessWidget {
                     label: 'Shift Time',
                     icon: Icons.access_time,
                     hint: 'e.g. 8:00 AM - 4:00 PM',
-                    validator: (v) => v!.isEmpty ? 'Required' : null,
+                    //validator: (v) => v!.isEmpty ? 'Required' : null,
                   ),
                   const SizedBox(height: 12),
 
@@ -590,9 +584,52 @@ class SupervisorScheduleScreen extends StatelessWidget {
                       if (!formKey.currentState!.validate()) return;
                       setDialogState(() => isLoading = true);
 
-                      final scheduleData = {
-                        'guardId': guardIdCtrl.text.trim(),
-                        'guardName': guardNameCtrl.text.trim(),
+                      final nationalId = nationalIdCtrl.text.trim().replaceAll(
+                        ' ',
+                        '',
+                      );
+             
+                   
+
+                      final userQuery = await FirebaseFirestore.instance
+                          .collection('users')
+                          .where('nationalId', isEqualTo: nationalId)
+                          .where('role', isEqualTo: 'guard')
+                          .limit(1)
+                          .get();
+
+                     
+
+                    
+
+                      if (userQuery.docs.isEmpty) {
+                        setDialogState(() => isLoading = false);
+
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('❌ Guard not found'),
+                              backgroundColor: Colors.red,
+                            ),
+                          );
+                        }
+
+                        return;
+                      }
+                      print('Searching National ID: $nationalId');
+
+                      final userDoc = userQuery.docs.first;
+
+                      final userData = userDoc.data();
+
+                      final guardUid = userDoc.id;
+
+                      final guardName = userData['name'] ?? 'Unknown';
+
+                      final Map<String, dynamic> scheduleData = {
+                        'guardId': guardUid,
+                        'nationalId': nationalId,
+                        'guardName': guardName,
                         'area': areaCtrl.text.trim(),
                         'shift': shiftCtrl.text.trim(),
                         'date': dateCtrl.text.trim(),

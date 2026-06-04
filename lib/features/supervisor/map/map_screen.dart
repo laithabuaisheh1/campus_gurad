@@ -1,7 +1,8 @@
+import 'dart:async'; // 1. أضفنا هذا المكتبة للتحكم بالـ Stream
+import 'package:campus_guard/core/constants/colors.dart';
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import '../../core/constants/colors.dart';
 
 class MapScreen extends StatefulWidget {
   const MapScreen({super.key});
@@ -12,11 +13,13 @@ class MapScreen extends StatefulWidget {
 
 class _MapScreenState extends State<MapScreen> {
   GoogleMapController? _mapController;
-
   static const LatLng _universityCenter = LatLng(31.2721, 35.6922);
 
   Set<Marker> _markers = {};
   Set<Circle> _circles = {};
+  
+  // 2. تعريف متغير لحفظ البث وإغلاقه لاحقاً لعدم تسريب الذاكرة
+  StreamSubscription<QuerySnapshot>? _guardLocationSubscription;
 
   @override
   void initState() {
@@ -38,20 +41,18 @@ class _MapScreenState extends State<MapScreen> {
     };
   }
 
-  // ── Listen to Firestore real-time ─────────────────────────
-  // Collection: guard_locations
-  // Document ID: guardUid
-  // Fields: guardName, lat, lng, status, updatedAt
   void _listenToGuardLocations() {
-    FirebaseFirestore.instance.collection('guard_locations').snapshots().listen(
+    // حفظ البث في المتغير
+    _guardLocationSubscription = FirebaseFirestore.instance
+        .collection('guard_locations')
+        .snapshots()
+        .listen(
       (snapshot) {
         final Set<Marker> markers = {
           Marker(
             markerId: const MarkerId('university'),
             position: _universityCenter,
-            icon: BitmapDescriptor.defaultMarkerWithHue(
-              BitmapDescriptor.hueRed,
-            ),
+            icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueRed),
             infoWindow: const InfoWindow(
               title: 'University',
               snippet: 'Campus Center',
@@ -61,8 +62,12 @@ class _MapScreenState extends State<MapScreen> {
 
         for (final doc in snapshot.docs) {
           final data = doc.data();
-          final lat = (data['lat'] ?? _universityCenter.latitude) as double;
-          final lng = (data['lng'] ?? _universityCenter.longitude) as double;
+          if (data == null) continue; // حماية ضد البيانات الفارغة
+
+          // 3. طريقة آمنة جداً لتحويل الأرقام دون حدوث كراش (تستقبل int أو double)
+          final lat = (data['lat'] ?? _universityCenter.latitude).toDouble();
+          final lng = (data['lng'] ?? _universityCenter.longitude).toDouble();
+          
           final name = data['guardName'] as String? ?? 'Guard';
           final active = data['status'] == 'active';
 
@@ -82,13 +87,20 @@ class _MapScreenState extends State<MapScreen> {
           );
         }
 
-        if (mounted) setState(() => _markers = markers);
+        if (mounted) {
+          setState(() => _markers = markers);
+        }
+      },
+      onError: (error) {
+        debugPrint("Firestore Error in Map: $error"); // حماية في حال انقطع النت
       },
     );
   }
 
   @override
   void dispose() {
+    // 4. إغلاق البث فوراً عند الخروج لحل مشكلة "Lost connection to device"
+    _guardLocationSubscription?.cancel();
     _mapController?.dispose();
     super.dispose();
   }
@@ -139,7 +151,6 @@ class _MapScreenState extends State<MapScreen> {
       ),
       body: Column(
         children: [
-          // ── Google Map ─────────────────────────────────────
           Expanded(
             child: Padding(
               padding: const EdgeInsets.all(12),
@@ -164,14 +175,44 @@ class _MapScreenState extends State<MapScreen> {
             ),
           ),
 
-          // ── Guards horizontal list ─────────────────────────
+// قائمة الحراس السفلية (المعدلة والآمنة)
           StreamBuilder<QuerySnapshot>(
             stream: FirebaseFirestore.instance
                 .collection('guard_locations')
                 .snapshots(),
             builder: (context, snapshot) {
+              // 1. فحص إذا كان هناك خطأ في الاتصال
+              if (snapshot.hasError) {
+                return const SizedBox(
+                  height: 90,
+                  child: Center(child: Text('Error loading guards')),
+                );
+              }
+
+              // 2. فحص إذا كانت البيانات لا تزال تحت التحميل لأول مرة
+              if (snapshot.connectionState == ConnectionState.waiting) {
+                return const SizedBox(
+                  height: 90,
+                  child: Center(child: CircularProgressIndicator()),
+                );
+              }
+
               final docs = snapshot.data?.docs ?? [];
-              if (docs.isEmpty) return const SizedBox(height: 16);
+              
+              // 3. إذا كانت الـ Collection فارغة أو غير موجودة في الـ Firestore
+              if (docs.isEmpty) {
+                return const SizedBox(
+                  height: 90,
+                  child: Center(
+                    child: Text(
+                      'No guards available online', 
+                      style: TextStyle(color: Colors.grey, fontSize: 13),
+                    ),
+                  ),
+                );
+              }
+
+              // 4. إذا وُجدت البيانات، يتم رسم القائمة كالمعتاد
               return SizedBox(
                 height: 90,
                 child: ListView.separated(
@@ -182,14 +223,17 @@ class _MapScreenState extends State<MapScreen> {
                   itemBuilder: (context, i) {
                     final data = docs[i].data() as Map<String, dynamic>;
                     final active = data['status'] == 'active';
-                    final lat =
-                        (data['lat'] ?? _universityCenter.latitude) as double;
-                    final lng =
-                        (data['lng'] ?? _universityCenter.longitude) as double;
+                    
+                    // تحويل آمن هنا أيضاً للمواقع السفلية
+                    final lat = (data['lat'] ?? _universityCenter.latitude).toDouble();
+                    final lng = (data['lng'] ?? _universityCenter.longitude).toDouble();
+                    
                     return GestureDetector(
-                      onTap: () => _mapController?.animateCamera(
-                        CameraUpdate.newLatLngZoom(LatLng(lat, lng), 18.0),
-                      ),
+                      onTap: () {
+                        _mapController?.animateCamera(
+                          CameraUpdate.newLatLngZoom(LatLng(lat, lng), 18.0),
+                        );
+                      },
                       child: Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 14,
@@ -275,8 +319,6 @@ class _MapScreenState extends State<MapScreen> {
           ),
         ],
       ),
-
-      // ── FAB ────────────────────────────────────────────────
       floatingActionButton: FloatingActionButton(
         backgroundColor: AppColors.primary,
         onPressed: () => _mapController?.animateCamera(
@@ -284,42 +326,15 @@ class _MapScreenState extends State<MapScreen> {
         ),
         child: const Icon(Icons.my_location, color: Colors.white),
       ),
-
-      // ── Bottom Nav ─────────────────────────────────────────
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: 2,
-        selectedItemColor: AppColors.primary,
-        unselectedItemColor: Colors.grey,
-        items: const [
-          BottomNavigationBarItem(
-            icon: Icon(Icons.home_outlined),
-            activeIcon: Icon(Icons.home),
-            label: 'Home',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.calendar_month_outlined),
-            activeIcon: Icon(Icons.calendar_month),
-            label: 'Schedule',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.map_outlined),
-            activeIcon: Icon(Icons.map),
-            label: 'Map',
-          ),
-        ],
-        onTap: (i) {
-          if (i == 0 || i == 1) Navigator.pop(context);
-        },
-      ),
     );
   }
 
-  // ── Guard info bottom sheet ───────────────────────────────
+  // دالة عرض بيانات الحارس السفلية (بقيت كما هي ولكن مع تحويل تو دبل آمن)
   void _showGuardInfo(Map<String, dynamic> data, String docId) {
     final active = data['status'] == 'active';
     final name = data['guardName'] as String? ?? 'Guard';
-    final lat = (data['lat'] ?? _universityCenter.latitude) as double;
-    final lng = (data['lng'] ?? _universityCenter.longitude) as double;
+    final lat = (data['lat'] ?? _universityCenter.latitude).toDouble();
+    final lng = (data['lng'] ?? _universityCenter.longitude).toDouble();
 
     showModalBottomSheet(
       context: context,

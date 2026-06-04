@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 
+import '../../models/schedule_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../core/constants/colors.dart';
 
@@ -73,7 +74,6 @@ class GuardScheduleScreen extends StatelessWidget {
           // \ group
           final grouped = _groupByDay(docs);
 
-         
           final sortedKeys = grouped.keys.toList()
             ..sort((a, b) {
               if (a == 'Today') return -1;
@@ -98,28 +98,24 @@ class GuardScheduleScreen extends StatelessWidget {
   }
 
   // ───────── GROUP BY DAY ─────────
-  Map<String, List<Map<String, dynamic>>> _groupByDay(
+  Map<String, List<ScheduleModel>> _groupByDay(
     List<QueryDocumentSnapshot> docs,
   ) {
-    final Map<String, List<Map<String, dynamic>>> grouped = {};
+    final Map<String, List<ScheduleModel>> grouped = {};
+
     final today = DateTime.now();
 
     for (final doc in docs) {
-      final data = doc.data() as Map<String, dynamic>;
-
-      if (data['date'] == null) continue;
-
-      final dateValue = data['date'];
+      final schedule = ScheduleModel.fromDoc(doc);
 
       DateTime date;
 
-      if (dateValue is Timestamp) {
-        date = dateValue.toDate();
-      } else if (dateValue is String) {
-        date = DateTime.parse(dateValue);
+      if (schedule.date.isNotEmpty) {
+        date = DateTime.parse(schedule.date);
       } else {
         continue;
       }
+
       String label;
 
       if (_isSameDay(date, today)) {
@@ -130,7 +126,9 @@ class GuardScheduleScreen extends StatelessWidget {
         label = DateFormat('EEEE').format(date);
       }
 
-      grouped.putIfAbsent(label, () => []).add(data);
+      grouped.putIfAbsent(label, () => []);
+
+      grouped[label]!.add(schedule);
     }
 
     return grouped;
@@ -142,7 +140,7 @@ class GuardScheduleScreen extends StatelessWidget {
   }
 
   // ───────── DAY SECTION ─────────
-  Widget _buildDaySection(String day, List<Map<String, dynamic>> shifts) {
+  Widget _buildDaySection(String day, List<ScheduleModel> shifts) {
     final isToday = day == 'Today';
 
     return Column(
@@ -164,10 +162,10 @@ class GuardScheduleScreen extends StatelessWidget {
   }
 
   // ───────── CARD ─────────
-  Widget _buildCard(Map<String, dynamic> data, bool isToday) {
-    final area = data['area'] ?? '-';
-    final shift = data['shift'] ?? '-';
-    final note = data['note'];
+  Widget _buildCard(ScheduleModel data, bool isToday) {
+    final area = data.area;
+    final shift = data.shift;
+    final note = data.note;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),

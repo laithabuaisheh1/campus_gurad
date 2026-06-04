@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 class ScheduleModel {
+  final String guardId;
   final String? docId;
   final String nationalId;
   final String guardName;
@@ -12,6 +13,7 @@ class ScheduleModel {
   final DateTime? createdAt;
 
   ScheduleModel({
+    required this.guardId,
     this.docId,
     required this.nationalId,
     required this.guardName,
@@ -26,6 +28,7 @@ class ScheduleModel {
   factory ScheduleModel.fromDoc(DocumentSnapshot doc) {
     final map = doc.data() as Map<String, dynamic>;
     return ScheduleModel(
+      guardId: map['guardId'] as String? ?? '',
       docId:      doc.id,
       nationalId: map['nationalId'] as String? ?? '',
       guardName:  map['guardName'] as String? ?? '',
@@ -39,6 +42,7 @@ class ScheduleModel {
   }
 
   Map<String, dynamic> toMap() => {
+    'guardId': guardId,
     'nationalId': nationalId,
     'guardName':  guardName,
     'area':       area,

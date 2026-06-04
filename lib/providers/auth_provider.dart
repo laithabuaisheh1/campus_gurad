@@ -19,6 +19,8 @@ class AuthProvider extends ChangeNotifier {
   bool get isLoggedIn => _currentUser != null;
   bool get isSupervisor => _userModel?.isSupervisor ?? false;
   bool get isGuard => _userModel?.isGuard ?? false;
+  String? get userName => _userModel?.name;
+  String? get nationalId => _userModel?.nationalId;
   // ── Login ─────────────────────────────────────────────────
   Future<void> login({required String email, required String password}) async {
     _setLoading(true);

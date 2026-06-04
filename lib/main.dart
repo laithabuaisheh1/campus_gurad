@@ -1,9 +1,9 @@
 import 'package:campus_guard/features/auth/login_screen.dart';
 import 'package:campus_guard/features/face_verification/face_scan_screen.dart';
 import 'package:campus_guard/features/guard/guard_home_screen.dart';
-import 'package:campus_guard/features/map/map_screen.dart';
 import 'package:campus_guard/features/sos/sos_alerts_screen.dart';
 import 'package:campus_guard/features/splash/splash_screan.dart';
+import 'package:campus_guard/features/supervisor/map/map_screen.dart';
 import 'package:campus_guard/features/supervisor/supervisor_dashboard.dart';
 import 'package:campus_guard/providers/auth_provider.dart';
 import 'package:firebase_core/firebase_core.dart';
