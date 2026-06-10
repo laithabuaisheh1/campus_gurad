@@ -62,7 +62,9 @@ class _MapScreenState extends State<MapScreen> {
 
         for (final doc in snapshot.docs) {
           final data = doc.data();
-          if (data == null) continue; // حماية ضد البيانات الفارغة
+          final latRaw = data['lat'];
+          final lngRaw = data['lng'];
+         if (latRaw == null || lngRaw == null) continue; // ← هاد مفيد فعلاً حماية ضد البيانات الفارغة
 
           // 3. طريقة آمنة جداً لتحويل الأرقام دون حدوث كراش (تستقبل int أو double)
           final lat = (data['lat'] ?? _universityCenter.latitude).toDouble();
