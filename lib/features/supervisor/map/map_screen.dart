@@ -34,8 +34,8 @@ class _MapScreenState extends State<MapScreen> {
         circleId: const CircleId('university'),
         center: _universityCenter,
         radius: 300,
-        fillColor: AppColors.primary.withOpacity(0.08),
-        strokeColor: AppColors.primary.withOpacity(0.4),
+        fillColor: AppColors.primary.withValues(alpha: 0.08),
+        strokeColor: AppColors.primary.withValues(alpha: 0.4),
         strokeWidth: 2,
       ),
     };
@@ -131,7 +131,7 @@ class _MapScreenState extends State<MapScreen> {
             margin: const EdgeInsets.only(right: 16),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             decoration: BoxDecoration(
-              color: AppColors.primary.withOpacity(0.1),
+              color: AppColors.primary.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(20),
             ),
             child: const Row(
@@ -221,7 +221,7 @@ class _MapScreenState extends State<MapScreen> {
                   padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
                   scrollDirection: Axis.horizontal,
                   itemCount: docs.length,
-                  separatorBuilder: (_, __) => const SizedBox(width: 8),
+                  separatorBuilder: (_, _) => const SizedBox(width: 8),
                   itemBuilder: (context, i) {
                     final data = docs[i].data() as Map<String, dynamic>;
                     final active = data['status'] == 'active';
@@ -246,12 +246,12 @@ class _MapScreenState extends State<MapScreen> {
                           borderRadius: BorderRadius.circular(14),
                           border: Border.all(
                             color: active
-                                ? AppColors.primary.withOpacity(0.3)
+                                ? AppColors.primary.withValues(alpha: 0.3)
                                 : Colors.grey.shade200,
                           ),
                           boxShadow: [
                             BoxShadow(
-                              color: Colors.black.withOpacity(0.05),
+                              color: Colors.black.withValues(alpha: 0.05),
                               blurRadius: 6,
                               offset: const Offset(0, 2),
                             ),
@@ -264,7 +264,7 @@ class _MapScreenState extends State<MapScreen> {
                               height: 32,
                               decoration: BoxDecoration(
                                 color: active
-                                    ? AppColors.primary.withOpacity(0.1)
+                                    ? AppColors.primary.withValues(alpha: 0.1)
                                     : Colors.grey.shade100,
                                 shape: BoxShape.circle,
                               ),
@@ -364,7 +364,7 @@ class _MapScreenState extends State<MapScreen> {
                   height: 50,
                   decoration: BoxDecoration(
                     color: active
-                        ? AppColors.primary.withOpacity(0.1)
+                        ? AppColors.primary.withValues(alpha: 0.1)
                         : Colors.grey.shade100,
                     shape: BoxShape.circle,
                   ),

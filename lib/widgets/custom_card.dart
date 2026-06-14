@@ -33,7 +33,7 @@ class CustomCard extends StatelessWidget {
             fit: StackFit.expand,
             children: [
               // Background
-              if (backgroundChild != null) backgroundChild!,
+              ?backgroundChild,
 
               // Gradient overlay
               Container(
@@ -42,8 +42,8 @@ class CustomCard extends StatelessWidget {
                     begin: Alignment.centerLeft,
                     end: Alignment.centerRight,
                     colors: [
-                      Colors.black.withOpacity(0.75),
-                      Colors.black.withOpacity(0.1),
+                      Colors.black.withValues(alpha: 0.75),
+                      Colors.black.withValues(alpha: 0.1),
                     ],
                   ),
                 ),

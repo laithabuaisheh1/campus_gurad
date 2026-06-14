@@ -1,31 +1,9 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
-import '../../core/constants/colors.dart';
-import '../../core/services/sos_service.dart';
-
-// ignore: unused_element
-Future<Position> _getLocation() async {
-  bool serviceEnabled;
-  LocationPermission permission;
-
-  serviceEnabled = await Geolocator.isLocationServiceEnabled();
-
-  if (!serviceEnabled) {
-    throw Exception('Location services are disabled.');
-  }
-
-  permission = await Geolocator.checkPermission();
-
-  if (permission == LocationPermission.denied) {
-    permission = await Geolocator.requestPermission();
-  }
-
-  if (permission == LocationPermission.deniedForever) {
-    throw Exception('Location permissions are permanently denied.');
-  }
-
-  return await Geolocator.getCurrentPosition();
-}
+import 'package:campus_guard/core/constants/colors.dart';
+import 'package:campus_guard/core/services/sos_service.dart';
 
 class SosScreen extends StatefulWidget {
   const SosScreen({super.key});
@@ -39,11 +17,12 @@ class _SosScreenState extends State<SosScreen>
   late AnimationController _pulseController;
   late Animation<double> _pulseAnim;
 
-  // ignore: unused_field
   final SosService _sosService = SosService();
-
-  // ignore: unused_field
   bool _isSending = false;
+
+  // متغيرات لتخزين بيانات الحارس الحالية للعرض في الواجهة
+  final String _currentGuardName = "Main Guard";
+  String _currentLocationText = "Fetching GPS...";
 
   @override
   void initState() {
@@ -52,15 +31,64 @@ class _SosScreenState extends State<SosScreen>
       vsync: this,
       duration: const Duration(milliseconds: 800),
     )..repeat(reverse: true);
+
     _pulseAnim = Tween<double>(begin: 0.92, end: 1.08).animate(
       CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
     );
+
+    // جلب الموقع المبدئي فور فتح الشاشة لتحديث النص في الواجهة
+    _determineInitialLocation();
   }
 
   @override
   void dispose() {
     _pulseController.dispose();
     super.dispose();
+  }
+
+  // دالة لجلب الموقع الجغرافي الحقيقي من الـ GPS
+  Future<Position> _getLocation() async {
+    bool serviceEnabled;
+    LocationPermission permission;
+
+    serviceEnabled = await Geolocator.isLocationServiceEnabled();
+    if (!serviceEnabled) {
+      throw Exception('Location services are disabled.');
+    }
+
+    permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
+      if (permission == LocationPermission.denied) {
+        throw Exception('Location permissions are denied.');
+      }
+    }
+
+    if (permission == LocationPermission.deniedForever) {
+      throw Exception('Location permissions are permanently denied.');
+    }
+
+    return await Geolocator.getCurrentPosition(
+      desiredAccuracy: LocationAccuracy.high,
+    );
+  }
+
+  void _determineInitialLocation() async {
+    try {
+      Position position = await _getLocation();
+      if (mounted) {
+        setState(() {
+          _currentLocationText =
+              "${position.latitude.toStringAsFixed(4)}, ${position.longitude.toStringAsFixed(4)}";
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _currentLocationText = "Location Error";
+        });
+      }
+    }
   }
 
   @override
@@ -93,7 +121,6 @@ class _SosScreenState extends State<SosScreen>
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  // Pulsing alarm icon
                   ScaleTransition(
                     scale: _pulseAnim,
                     child: CustomPaint(
@@ -102,8 +129,6 @@ class _SosScreenState extends State<SosScreen>
                     ),
                   ),
                   const SizedBox(height: 16),
-
-                  // SOS text
                   const Text(
                     'SOS',
                     style: TextStyle(
@@ -127,20 +152,19 @@ class _SosScreenState extends State<SosScreen>
               ),
             ),
 
-            // ── Divider ────────────────────────────────────────
             const Divider(thickness: 1, color: Colors.black12),
 
-            // ── Middle: Guard info ─────────────────────────────
+            // ── Middle: Guard info (عرض البيانات الحية هنا) ─────────────────────
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 28),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _buildInfoRow('Guard Name', 'Current Guard'),
+                  _buildInfoRow('Guard Name', _currentGuardName),
                   const SizedBox(height: 14),
                   _buildInfoRow('Time', 'Emergency Active'),
                   const SizedBox(height: 14),
-                  _buildInfoRow('Location', 'IT Building'),
+                  _buildInfoRow('Location', _currentLocationText),
                 ],
               ),
             ),
@@ -150,33 +174,45 @@ class _SosScreenState extends State<SosScreen>
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
               child: Row(
                 children: [
-                  // Send Backup
+                  // Send Backup Button
                   Expanded(
                     child: SizedBox(
                       height: 52,
                       child: ElevatedButton(
-                        onPressed: () => _handleSendBackup(context),
+                        onPressed: _isSending
+                            ? null
+                            : () => _handleSendBackup(context),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppColors.black,
                           foregroundColor: Colors.white,
+                          disabledBackgroundColor: Colors.grey,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(14),
                           ),
                           elevation: 0,
                         ),
-                        child: const Text(
-                          'Send Backup',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
+                        child: _isSending
+                            ? const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                  color: Colors.white,
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Text(
+                                'Send Backup',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
                       ),
                     ),
                   ),
                   const SizedBox(width: 12),
 
-                  // Dismiss Alert
+                  // Dismiss Alert Button
                   Expanded(
                     child: SizedBox(
                       height: 52,
@@ -206,33 +242,6 @@ class _SosScreenState extends State<SosScreen>
           ],
         ),
       ),
-
-      // Bottom Nav
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: 0,
-        selectedItemColor: AppColors.primary,
-        unselectedItemColor: Colors.grey,
-        items: const [
-          BottomNavigationBarItem(
-            icon: Icon(Icons.home_outlined),
-            activeIcon: Icon(Icons.home),
-            label: 'Home',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.calendar_month_outlined),
-            activeIcon: Icon(Icons.calendar_month),
-            label: 'Schedule',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.map_outlined),
-            activeIcon: Icon(Icons.map),
-            label: 'Map',
-          ),
-        ],
-        onTap: (i) {
-          if (i == 0) Navigator.pop(context);
-        },
-      ),
     );
   }
 
@@ -258,49 +267,129 @@ class _SosScreenState extends State<SosScreen>
     );
   }
 
+  // دالة ذكية لتحديد اسم المبنى داخل الجامعة بناءً على الإحداثيات
+  String _getCampusBuildingName(double lat, double lng) {
+    // إحداثيات تقريبية لمباني الجامعة (كمثال ويمكنك تعديل الأرقام لتطابق جامعتك)
+    // يمكنك إضافة مباني أخرى بنفس الطريقة
+
+    // مثال: مبنى الـ IT
+    double itLat = 31.2680;
+    double itLng = 35.7280;
+
+    // حساب المسافة التقريبية (إذا كان قريب جداً من المبنى بحدود معينة)
+    double distanceToIT = Geolocator.distanceBetween(lat, lng, itLat, itLng);
+
+    if (distanceToIT < 100) {
+      // أقل من 100 متر
+      return "IT Building";
+    } else {
+      return "Main Campus (Lat: ${lat.toStringAsFixed(3)}, Lng: ${lng.toStringAsFixed(3)})";
+    }
+  }
+
   void _handleSendBackup(BuildContext context) async {
     showDialog(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Text(
           'Send SOS Alert',
           style: TextStyle(fontWeight: FontWeight.bold),
         ),
         content: const Text(
-          'Are you sure you want to send an emergency alert?',
+          'Are you sure you want to send an emergency alert with your current location?',
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(dialogContext),
             child: const Text('Cancel'),
           ),
           ElevatedButton(
             onPressed: () async {
-              Navigator.pop(context);
+              Navigator.pop(dialogContext); // إغلاق صندوق التأكيد
 
               setState(() {
                 _isSending = true;
               });
 
-              final position = await _getLocation();
+              try {
+                // أولاً: جلب الإحداثيات الرقمية من الـ GPS
+                final position = await _getLocation();
 
-              await _sosService.sendSOS(
-                guardName: 'Guard',
-                latitude: position.latitude,
-                longitude: position.longitude,
-              );
-              setState(() {
-                _isSending = false;
-              });
+                // ثانياً: استخدام بكج geocoding لتحويل الإحداثيات إلى عنوان نصي مقروء تلقائياً
+                String calculatedLocation = "Unknown Location";
+                try {
+                  List<Placemark> placemarks = await placemarkFromCoordinates(
+                    position.latitude,
+                    position.longitude,
+                  );
 
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('🚨 SOS Sent Successfully'),
-                    backgroundColor: Colors.red,
-                  ),
+                  if (placemarks.isNotEmpty) {
+                    Placemark place = placemarks.first;
+                    // تركيب العنوان من اسم المبنى/الشارع والمنطقة المكتشفة
+                    calculatedLocation =
+                        "${place.name ?? ''}, ${place.street ?? ''}, ${place.subLocality ?? ''}"
+                            .trim();
+
+                    // تنظيف النص في حال وجود فواصل زائدة
+                    if (calculatedLocation.startsWith(',')) {
+                      calculatedLocation = calculatedLocation
+                          .substring(1)
+                          .trim();
+                    }
+                  }
+                } catch (e) {
+                  // احتياط في حال لم تتوفر شبكة لتحويل الاسم، يرسل الإحداثيات كبديل لضمان الأمان
+                  calculatedLocation =
+                      "${position.latitude.toStringAsFixed(4)}, ${position.longitude.toStringAsFixed(4)}";
+                }
+
+                // ثالثاً: جلب اسم الحارس الفعلي من الـ Auth (أو إرسال الـ UID كاسم مؤقتاً)
+                String actualGuardName = "Guard";
+                final currentUser = FirebaseAuth.instance.currentUser;
+                if (currentUser != null) {
+                  // يمكنك جلب الاسم من الـ Firestore أو استخدام الـ Email/UID مؤقتاً هنا
+                  actualGuardName =
+                      currentUser.displayName ??
+                      "Guard (${currentUser.uid.substring(0, 5)})";
+                }
+
+                // رابعاً: إرسال البيانات كاملة والذكية للفايربيس
+                await _sosService.sendSOS(
+                  guardName: actualGuardName,
+                  latitude: position.latitude,
+                  longitude: position.longitude,
+                  location:
+                      calculatedLocation, // الاسم النصي المقروء المجلوب من الخرائط
                 );
+
+                if (mounted) {
+                  setState(() {
+                    _currentLocationText = calculatedLocation;
+                  });
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('🚨 SOS Sent Successfully!'),
+                      backgroundColor: Colors.red,
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                }
+              } catch (e) {
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(' Error: ${e.toString()}'),
+                      backgroundColor: Colors.black87,
+                    ),
+                  );
+                }
+              } finally {
+                if (mounted) {
+                  setState(() {
+                    _isSending = false;
+                  });
+                }
               }
             },
             child: const Text('Send'),
@@ -313,7 +402,7 @@ class _SosScreenState extends State<SosScreen>
   void _handleDismiss(BuildContext context) {
     showDialog(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Row(
           children: [
@@ -331,7 +420,7 @@ class _SosScreenState extends State<SosScreen>
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(dialogContext),
             child: const Text(
               'Cancel',
               style: TextStyle(color: Colors.black54),
@@ -339,7 +428,7 @@ class _SosScreenState extends State<SosScreen>
           ),
           ElevatedButton(
             onPressed: () {
-              Navigator.pop(context);
+              Navigator.pop(dialogContext);
               Navigator.pop(context);
             },
             style: ElevatedButton.styleFrom(
@@ -356,7 +445,6 @@ class _SosScreenState extends State<SosScreen>
   }
 }
 
-// ── Alarm Icon Painter ────────────────────────────────────────
 class _AlarmPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
@@ -367,14 +455,12 @@ class _AlarmPainter extends CustomPainter {
     final cx = size.width / 2;
     final cy = size.height / 2;
 
-    // Bell body
     final bellRect = RRect.fromRectAndRadius(
       Rect.fromCenter(center: Offset(cx, cy + 10), width: 80, height: 60),
       const Radius.circular(30),
     );
     canvas.drawRRect(bellRect, paint);
 
-    // Top dome
     final domePath = Path()
       ..addArc(
         Rect.fromCenter(center: Offset(cx, cy + 10), width: 80, height: 80),
@@ -383,7 +469,6 @@ class _AlarmPainter extends CustomPainter {
       );
     canvas.drawPath(domePath, paint);
 
-    // Base bar
     canvas.drawRRect(
       RRect.fromRectAndRadius(
         Rect.fromCenter(center: Offset(cx, cy + 44), width: 90, height: 14),
@@ -392,20 +477,19 @@ class _AlarmPainter extends CustomPainter {
       paint,
     );
 
-    // Light rays
     final rayPaint = Paint()
       ..color = AppColors.primary
       ..strokeWidth = 6
       ..strokeCap = StrokeCap.round;
 
     final rays = [
-      [cx - 52, cy - 10, cx - 38, cy - 4], // left
-      [cx + 52, cy - 10, cx + 38, cy - 4], // right
-      [cx - 46, cy - 28, cx - 34, cy - 18], // upper left
-      [cx + 46, cy - 28, cx + 34, cy - 18], // upper right
-      [cx - 28, cy - 48, cx - 20, cy - 34], // top left
-      [cx + 28, cy - 48, cx + 20, cy - 34], // top right
-      [cx, cy - 54, cx, cy - 38], // top center
+      [cx - 52, cy - 10, cx - 38, cy - 4],
+      [cx + 52, cy - 10, cx + 38, cy - 4],
+      [cx - 46, cy - 28, cx - 34, cy - 18],
+      [cx + 46, cy - 28, cx + 34, cy - 18],
+      [cx - 28, cy - 48, cx - 20, cy - 34],
+      [cx + 28, cy - 48, cx + 20, cy - 34],
+      [cx, cy - 54, cx, cy - 38],
     ];
 
     for (final r in rays) {

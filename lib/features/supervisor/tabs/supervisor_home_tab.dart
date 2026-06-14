@@ -23,7 +23,7 @@ class SupervisorHomeTab extends StatelessWidget {
                   'assets/images/logo.jpeg',
                   width: 52,
                   height: 52,
-                  errorBuilder: (_, __, ___) => const Icon(
+                  errorBuilder: (_, _, _) => const Icon(
                     Icons.security,
                     color: AppColors.primary,
                     size: 44,
@@ -46,39 +46,49 @@ class SupervisorHomeTab extends StatelessWidget {
           ),
           const SizedBox(height: 24),
 
-          // Active Guards
-          StreamBuilder<QuerySnapshot>(
-            stream: FirebaseFirestore.instance
-                .collection('guard_locations')
-                .where('status', isEqualTo: 'active')
-                .snapshots(),
-            builder: (context, snapshot) {
-              final count = snapshot.data?.docs.length ?? 0;
-              return StatCard(
-                value: count.toString(),
-                label: 'Active Guards',
-                icon: Icons.person,
-              );
-            },
-          ),
-          const SizedBox(width: 12),
+          // ── كروت الإحصائيات بجانب بعضها ────────────────────────
+          Row(
+            children: [
+              // Active Guards Card
+              Expanded(
+                child: StreamBuilder<QuerySnapshot>(
+                  stream: FirebaseFirestore.instance
+                      .collection('guard_locations')
+                      .where('status', isEqualTo: 'active')
+                      .snapshots(),
+                  builder: (context, snapshot) {
+                    final count = snapshot.data?.docs.length ?? 0;
+                    return StatCard(
+                      value: count.toString(),
+                      label: 'Active Guards',
+                      icon: Icons.person,
+                    );
+                  },
+                ),
+              ),
+              
+              const SizedBox(width: 12),
 
-          // Active Alerts
-          StreamBuilder<QuerySnapshot>(
-            stream: FirebaseFirestore.instance
-                .collection('sos_alerts')
-                .where('status', isEqualTo: 'active')
-                .snapshots(),
-            builder: (context, snapshot) {
-              final count = snapshot.data?.docs.length ?? 0;
-              return StatCard(
-                value: count.toString(),
-                label: 'Active Alert',
-                icon: Icons.warning_amber_rounded,
-              );
-            },
+              // Active Alerts Card
+              Expanded(
+                child: StreamBuilder<QuerySnapshot>(
+                  stream: FirebaseFirestore.instance
+                      .collection('sos_alerts')
+                      .where('status', isEqualTo: 'active')
+                      .snapshots(),
+                  builder: (context, snapshot) {
+                    final count = snapshot.data?.docs.length ?? 0;
+                    return StatCard(
+                      value: count.toString(),
+                      label: 'Active Alerts', // تم تعديلها للجمع للتناسق
+                      icon: Icons.warning_amber_rounded,
+                    );
+                  },
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 20), // مسافة مريحة بعد الـ Row
 
           // ── MAP Card ──────────────────────────────────────
           DarkFeatureCard(

@@ -1,6 +1,15 @@
-import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:http/http.dart' as http;
+import 'dart:convert';
+import 'package:camera/camera.dart';
+
 import '../../core/constants/colors.dart';
+import 'web_camera_helper.dart';
+
+const String kApiBase = kIsWeb
+    ? 'http://localhost:5000'
+    : 'http://10.0.2.2:5000';
 
 class FaceScanScreen extends StatefulWidget {
   const FaceScanScreen({super.key});
@@ -11,27 +20,100 @@ class FaceScanScreen extends StatefulWidget {
 
 class _FaceScanScreenState extends State<FaceScanScreen>
     with TickerProviderStateMixin {
-  // ── Camera ────────────────────────────────────────────────
-  CameraController? _cameraController;
-  List<CameraDescription> _cameras = [];
-  bool _cameraReady = false;
-  bool _isFrontCamera = true;
-
   // ── Animations ────────────────────────────────────────────
-  late AnimationController _pulseController;
-  late AnimationController _scanController;
-  late AnimationController _dotController;
-  late Animation<double> _pulseAnim;
-  late Animation<double> _scanAnim;
-  late Animation<double> _dotAnim;
+  late final AnimationController _pulseController;
+  late final AnimationController _scanController;
+  late final AnimationController _dotController;
+  late final Animation<double> _pulseAnim;
+  late final Animation<double> _scanAnim;
+  late final Animation<double> _dotAnim;
 
   _ScanState _scanState = _ScanState.idle;
+  Map<String, dynamic>? _resultInfo;
+
+  // ── Cameras ───────────────────────────────────────────
+  final WebCameraHelper _webCamera = WebCameraHelper();
+  String? _webViewId;
+  CameraController? _androidCameraController;
+  bool _cameraReady = false;
+
+  // ── Cached Widgets (لتجنب إعادة الإنشاء في كل Rebuild) ──
+  late final List<Widget> _cornerBrackets;
+  late final Widget _scanLineChild;
 
   @override
   void initState() {
     super.initState();
     _initAnimations();
-    _initCamera();
+    _initCachedWidgets();
+
+    Future.delayed(const Duration(milliseconds: 500), () {
+      if (!mounted) return;
+      if (kIsWeb) {
+        _initWebCamera();
+      } else {
+        _initAndroidCamera();
+      }
+    });
+  }
+
+  void _initCachedWidgets() {
+    // 4. تخزين الأقواس الزاوية مرة واحدة لمنع تكرار إنشائها
+    const double bracketSize = 30;
+    const double bracketOffset = 10.0;
+
+    _cornerBrackets = [
+      Positioned(
+        top: bracketOffset,
+        left: bracketOffset,
+        child: _Bracket(
+          size: bracketSize,
+          corner: 'tl',
+          state: () => _scanState,
+        ),
+      ),
+      Positioned(
+        top: bracketOffset,
+        right: bracketOffset,
+        child: _Bracket(
+          size: bracketSize,
+          corner: 'tr',
+          state: () => _scanState,
+        ),
+      ),
+      Positioned(
+        bottom: bracketOffset,
+        left: bracketOffset,
+        child: _Bracket(
+          size: bracketSize,
+          corner: 'bl',
+          state: () => _scanState,
+        ),
+      ),
+      Positioned(
+        bottom: bracketOffset,
+        right: bracketOffset,
+        child: _Bracket(
+          size: bracketSize,
+          corner: 'br',
+          state: () => _scanState,
+        ),
+      ),
+    ];
+
+    // جزء ثابت يمرر كـ child للـ AnimatedBuilder الخاص بخط المسح
+    _scanLineChild = Container(
+      height: 2,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [
+            AppColors.primary.withValues(alpha: 0),
+            AppColors.primary,
+            AppColors.primary.withValues(alpha: 0),
+          ],
+        ),
+      ),
+    );
   }
 
   void _initAnimations() {
@@ -39,7 +121,8 @@ class _FaceScanScreenState extends State<FaceScanScreen>
       vsync: this,
       duration: const Duration(milliseconds: 1200),
     )..repeat(reverse: true);
-    _pulseAnim = Tween<double>(begin: 0.93, end: 1.07).animate(
+
+    _pulseAnim = Tween<double>(begin: 0.95, end: 1.05).animate(
       CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
     );
 
@@ -47,6 +130,7 @@ class _FaceScanScreenState extends State<FaceScanScreen>
       vsync: this,
       duration: const Duration(milliseconds: 1800),
     );
+
     _scanAnim = Tween<double>(begin: 0.0, end: 1.0).animate(
       CurvedAnimation(parent: _scanController, curve: Curves.easeInOut),
     );
@@ -55,96 +139,144 @@ class _FaceScanScreenState extends State<FaceScanScreen>
       vsync: this,
       duration: const Duration(milliseconds: 600),
     )..repeat(reverse: true);
+
     _dotAnim = Tween<double>(begin: 0.3, end: 1.0).animate(_dotController);
   }
 
-  Future<void> _initCamera() async {
+  void _initWebCamera() {
+    _webCamera.init(
+      onReady: (viewId) {
+        if (!mounted) return;
+        setState(() {
+          _webViewId = viewId;
+          _cameraReady = true;
+        });
+      },
+    );
+  }
+
+  Future<void> _initAndroidCamera() async {
     try {
-      _cameras = await availableCameras();
-      if (_cameras.isEmpty) return;
-      final frontCam = _cameras.firstWhere(
-        (c) => c.lensDirection == CameraLensDirection.front,
-        orElse: () => _cameras.first,
+      final cameras = await availableCameras();
+      if (cameras.isEmpty) return;
+
+      final frontCamera = cameras.firstWhere(
+        (camera) => camera.lensDirection == CameraLensDirection.front,
+        orElse: () => cameras.first,
       );
-      await _startCamera(frontCam);
-    } catch (e) {
-      debugPrint('Camera init error: $e');
-    }
-  }
 
-  Future<void> _startCamera(CameraDescription camera) async {
-    final controller = CameraController(
-      camera,
-      ResolutionPreset.high,
-      enableAudio: false,
-      imageFormatGroup: ImageFormatGroup.jpeg,
-    );
-    try {
-      await controller.initialize();
+      // 6. استخدام ResolutionPreset.medium لتحسين الجودة على الهواتف الحقيقية
+      _androidCameraController = CameraController(
+        frontCamera,
+        ResolutionPreset.medium,
+        enableAudio: false,
+      );
+
+      await _androidCameraController!.initialize();
       if (!mounted) return;
-      await _cameraController?.dispose();
-      setState(() {
-        _cameraController = controller;
-        _cameraReady = true;
-      });
+      setState(() => _cameraReady = true);
     } catch (e) {
-      debugPrint('Camera start error: $e');
+      debugPrint('Android Camera error: $e');
     }
-  }
-
-  Future<void> _flipCamera() async {
-    if (_cameras.length < 2) return;
-    setState(() {
-      _isFrontCamera = !_isFrontCamera;
-      _cameraReady = false;
-    });
-    final cam = _cameras.firstWhere(
-      (c) => c.lensDirection == (_isFrontCamera
-          ? CameraLensDirection.front
-          : CameraLensDirection.back),
-      orElse: () => _cameras.first,
-    );
-    await _startCamera(cam);
   }
 
   Future<void> _startScan() async {
-    setState(() => _scanState = _ScanState.scanning);
+    // 1. تصحيح الفحص ليعمل على الويب بدون التحقق من وجود كنترولر أندرويد
+    if (!_cameraReady) return;
+
+    setState(() {
+      _scanState = _ScanState.scanning;
+      _resultInfo = null;
+    });
     _scanController.repeat();
 
-    await Future.delayed(const Duration(seconds: 3));
-    if (!mounted) return;
+    try {
+      List<int> bytes;
 
-    _scanController.stop();
-    _scanController.reset();
+      if (kIsWeb) {
+        bytes = await _webCamera.captureFrame();
+      } else {
+        if (_androidCameraController == null) return;
+        final XFile imageFile = await _androidCameraController!.takePicture();
+        bytes = await imageFile.readAsBytes();
+      }
 
-    // TODO: استبدل هاد بنتيجة الـ model
-    // final image = await _cameraController!.takePicture();
-    // final result = await FaceController().verifyFace(image.path);
-    // final success = result.isVerified;
-    final success = DateTime.now().millisecond % 10 < 8;
+      final request = http.MultipartRequest(
+        'POST',
+        Uri.parse('$kApiBase/predict'),
+      );
+      request.files.add(
+        http.MultipartFile.fromBytes('image', bytes, filename: 'face.jpg'),
+      );
 
-    setState(() =>
-        _scanState = success ? _ScanState.success : _ScanState.failed);
+      final streamed = await request.send().timeout(const Duration(seconds: 8));
+      final response = await http.Response.fromStream(streamed);
 
-    if (success) {
-      await Future.delayed(const Duration(seconds: 2));
-      if (mounted) Navigator.pop(context);
+      if (!mounted) return;
+      _stopScanAnimation();
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        final faces = data['faces'] as List?;
+
+        if (faces != null &&
+            faces.isNotEmpty &&
+            faces[0]['name'] != 'Unknown') {
+          setState(() {
+            _scanState = _ScanState.success;
+            _resultInfo = faces[0];
+          });
+        } else {
+          setState(() => _scanState = _ScanState.failed);
+        }
+      } else {
+        setState(() => _scanState = _ScanState.failed);
+      }
+    } catch (e) {
+      if (mounted) {
+        _stopScanAnimation();
+        setState(() => _scanState = _ScanState.failed);
+      }
+      debugPrint('Error during scan: $e');
     }
   }
 
-  void _reset() => setState(() => _scanState = _ScanState.idle);
+  void _stopScanAnimation() {
+    _scanController.stop();
+    _scanController.reset();
+  }
+
+  void _reset() => setState(() {
+    _scanState = _ScanState.idle;
+    _resultInfo = null;
+  });
 
   @override
   void dispose() {
-    _cameraController?.dispose();
     _pulseController.dispose();
     _scanController.dispose();
     _dotController.dispose();
+    _androidCameraController?.dispose();
+    if (kIsWeb) _webCamera.dispose();
     super.dispose();
+  }
+
+  Color _borderColor() {
+    switch (_scanState) {
+      case _ScanState.idle:
+      case _ScanState.scanning:
+        return AppColors.primary;
+      case _ScanState.success:
+        return Colors.greenAccent;
+      case _ScanState.failed:
+        return Colors.redAccent;
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final currentBorderColor = _borderColor();
+
     return Scaffold(
       backgroundColor: const Color(0xFF0A0A0A),
       appBar: AppBar(
@@ -164,15 +296,10 @@ class _FaceScanScreenState extends State<FaceScanScreen>
           ),
         ),
         centerTitle: true,
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.flip_camera_ios, color: Colors.white),
-            onPressed: _flipCamera,
-          ),
-        ],
       ),
       body: Column(
         children: [
+          // 5. استخدام const مع كل الوجوه الثابتة لمنع الـ Rebuild
           const SizedBox(height: 12),
           const Text(
             'Facial Recognition',
@@ -184,28 +311,27 @@ class _FaceScanScreenState extends State<FaceScanScreen>
             ),
           ),
           const SizedBox(height: 32),
-
-          // ── Camera + Overlay ───────────────────────────────
           Expanded(
             child: Center(
               child: ScaleTransition(
+                // 2. استخدام const AlwaysStoppedAnimation(1.0) بدلاً من إنشاء Tween جديد في كل Rebuild
                 scale: _scanState == _ScanState.idle
                     ? _pulseAnim
-                    : Tween<double>(begin: 1.0, end: 1.0)
-                        .animate(_pulseController),
+                    : const AlwaysStoppedAnimation<double>(1.0),
                 child: SizedBox(
                   width: 280,
                   height: 280,
                   child: Stack(
                     alignment: Alignment.center,
                     children: [
-                      // Camera preview دائري
                       ClipOval(
                         child: SizedBox(
                           width: 240,
                           height: 240,
-                          child: _cameraReady && _cameraController != null
-                              ? CameraPreview(_cameraController!)
+                          child: _cameraReady
+                              ? (kIsWeb
+                                    ? HtmlElementView(viewType: _webViewId!)
+                                    : CameraPreview(_androidCameraController!))
                               : Container(
                                   color: const Color(0xFF1A1A1A),
                                   child: const Center(
@@ -217,57 +343,40 @@ class _FaceScanScreenState extends State<FaceScanScreen>
                                 ),
                         ),
                       ),
-
-                      // Outer ring
                       Container(
                         width: 280,
                         height: 280,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           border: Border.all(
-                            color: _borderColor().withOpacity(0.25),
+                            color: currentBorderColor.withValues(alpha: 0.25),
                             width: 1.5,
                           ),
                         ),
                       ),
-
-                      // Inner ring
                       Container(
                         width: 244,
                         height: 244,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           border: Border.all(
-                            color: _borderColor().withOpacity(0.6),
+                            color: currentBorderColor.withValues(alpha: 0.6),
                             width: 2.5,
                           ),
                         ),
                       ),
-
-                      // Scan line
                       if (_scanState == _ScanState.scanning)
+                        // 3. تحسين الـ AnimatedBuilder عبر تمرير الـ child مسبقاً لمنع إعادة بناء الـ Container داخله
                         AnimatedBuilder(
                           animation: _scanAnim,
-                          builder: (_, __) => Positioned(
+                          child: _scanLineChild,
+                          builder: (_, child) => Positioned(
                             top: 20 + (_scanAnim.value * 200),
                             left: 20,
                             right: 20,
-                            child: Container(
-                              height: 2,
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  colors: [
-                                    AppColors.primary.withOpacity(0),
-                                    AppColors.primary,
-                                    AppColors.primary.withOpacity(0),
-                                  ],
-                                ),
-                              ),
-                            ),
+                            child: child!,
                           ),
                         ),
-
-                      // Success / Failed overlay
                       if (_scanState == _ScanState.success ||
                           _scanState == _ScanState.failed)
                         Container(
@@ -275,36 +384,65 @@ class _FaceScanScreenState extends State<FaceScanScreen>
                           height: 240,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            color: (_scanState == _ScanState.success
-                                    ? Colors.green
-                                    : Colors.red)
-                                .withOpacity(0.35),
+                            color:
+                                (_scanState == _ScanState.success
+                                        ? Colors.green
+                                        : Colors.red)
+                                    .withValues(alpha: 0.35),
                           ),
                           child: Icon(
                             _scanState == _ScanState.success
                                 ? Icons.check_circle_outline
                                 : Icons.cancel_outlined,
-                            color: _borderColor(),
+                            color: currentBorderColor,
                             size: 80,
                           ),
                         ),
-
-                      // Corner brackets
-                      ..._buildCornerBrackets(_borderColor()),
+                      ..._cornerBrackets,
                     ],
                   ),
                 ),
               ),
             ),
           ),
-
-          // Status
+          if (_scanState == _ScanState.success && _resultInfo != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 8),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.green.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: Colors.greenAccent.withValues(alpha: 0.3),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _InfoRow(
+                      icon: Icons.person,
+                      text: _resultInfo!['name'] ?? 'N/A',
+                    ),
+                    const SizedBox(height: 6),
+                    _InfoRow(
+                      icon: Icons.badge,
+                      text: _resultInfo!['student_id'] ?? 'N/A',
+                    ),
+                    const SizedBox(height: 6),
+                    _InfoRow(
+                      icon: Icons.school,
+                      text: _resultInfo!['major'] ?? 'N/A',
+                    ),
+                  ],
+                ),
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 20),
-            child: _buildStatusWidget(),
+            child: _StatusWidget(scanState: _scanState, dotAnim: _dotAnim),
           ),
-
-          // Button
           Padding(
             padding: const EdgeInsets.fromLTRB(40, 0, 40, 50),
             child: SizedBox(
@@ -314,8 +452,8 @@ class _FaceScanScreenState extends State<FaceScanScreen>
                 onPressed: _scanState == _ScanState.scanning
                     ? null
                     : _scanState == _ScanState.failed
-                        ? _reset
-                        : _startScan,
+                    ? _reset
+                    : _startScan,
                 icon: Icon(_buttonIcon()),
                 label: Text(
                   _buttonLabel(),
@@ -330,10 +468,11 @@ class _FaceScanScreenState extends State<FaceScanScreen>
                       ? Colors.grey.shade800
                       : AppColors.primary,
                   foregroundColor: Colors.white,
-                  disabledBackgroundColor: AppColors.primary.withOpacity(0.4),
+                  disabledBackgroundColor: AppColors.primary.withValues(alpha: 0.4),
                   disabledForegroundColor: Colors.white54,
                   shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16)),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
                   elevation: 0,
                 ),
               ),
@@ -344,42 +483,150 @@ class _FaceScanScreenState extends State<FaceScanScreen>
     );
   }
 
-  Widget _buildStatusWidget() {
+  IconData _buttonIcon() {
     switch (_scanState) {
       case _ScanState.idle:
-        return const Text('Position your face in the frame',
-            style: TextStyle(color: Colors.white54, fontSize: 14, letterSpacing: 0.5));
+        return Icons.face_retouching_natural;
+      case _ScanState.scanning:
+        return Icons.hourglass_top;
+      case _ScanState.success:
+        return Icons.check_circle;
+      case _ScanState.failed:
+        return Icons.refresh;
+    }
+  }
+
+  String _buttonLabel() {
+    switch (_scanState) {
+      case _ScanState.idle:
+        return 'Start Face Scan';
+      case _ScanState.scanning:
+        return 'Scanning...';
+      case _ScanState.success:
+        return 'Verified!';
+      case _ScanState.failed:
+        return 'Try Again';
+    }
+  }
+}
+
+enum _ScanState { idle, scanning, success, failed }
+
+// ── 7. فصل الـ Widgets لتنظيف ملف الـ build() الرئيسي ──────────────────
+
+class _InfoRow extends StatelessWidget {
+  final IconData icon;
+  final String text;
+
+  const _InfoRow({required this.icon, required this.text});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Icon(icon, color: Colors.greenAccent, size: 16),
+        const SizedBox(width: 8),
+        Text(
+          text,
+          style: const TextStyle(
+            color: Colors.white70,
+            fontSize: 14,
+            letterSpacing: 0.5,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _StatusWidget extends StatelessWidget {
+  final _ScanState scanState;
+  final Animation<double> dotAnim;
+
+  const _StatusWidget({required this.scanState, required this.dotAnim});
+
+  @override
+  Widget build(BuildContext context) {
+    switch (scanState) {
+      case _ScanState.idle:
+        return const Text(
+          'Position your face and press Scan',
+          style: TextStyle(
+            color: Colors.white54,
+            fontSize: 14,
+            letterSpacing: 0.5,
+          ),
+        );
       case _ScanState.scanning:
         return Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Text('Scanning', style: TextStyle(color: Colors.white70, fontSize: 14)),
+            const Text(
+              'Scanning',
+              style: TextStyle(color: Colors.white70, fontSize: 14),
+            ),
             const SizedBox(width: 6),
             AnimatedBuilder(
-              animation: _dotAnim,
-              builder: (_, __) => Row(
-                children: List.generate(3, (i) => Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 2),
-                  child: Opacity(
-                    opacity: i == 0 ? _dotAnim.value : i == 1 ? (1 - _dotAnim.value) * 0.7 + 0.3 : _dotAnim.value * 0.5 + 0.3,
-                    child: const CircleAvatar(radius: 3, backgroundColor: AppColors.primary),
+              animation: dotAnim,
+              builder: (_, _) => Row(
+                children: List.generate(
+                  3,
+                  (i) => Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 2),
+                    child: Opacity(
+                      opacity: i == 0
+                          ? dotAnim.value
+                          : i == 1
+                          ? (1 - dotAnim.value) * 0.7 + 0.3
+                          : dotAnim.value * 0.5 + 0.3,
+                      child: const CircleAvatar(
+                        radius: 3,
+                        backgroundColor: AppColors.primary,
+                      ),
+                    ),
                   ),
-                )),
+                ),
               ),
             ),
           ],
         );
       case _ScanState.success:
-        return const Text('✓  Identity Verified',
-            style: TextStyle(color: Colors.greenAccent, fontSize: 16, fontWeight: FontWeight.w600, letterSpacing: 1));
+        return const Text(
+          '✓  Identity Verified',
+          style: TextStyle(
+            color: Colors.greenAccent,
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 1,
+          ),
+        );
       case _ScanState.failed:
-        return const Text('✗  Face Not Recognized',
-            style: TextStyle(color: Colors.redAccent, fontSize: 16, fontWeight: FontWeight.w600, letterSpacing: 1));
+        return const Text(
+          '✗  Face Not Recognized',
+          style: TextStyle(
+            color: Colors.redAccent,
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 1,
+          ),
+        );
     }
   }
+}
 
-  Color _borderColor() {
-    switch (_scanState) {
+class _Bracket extends StatelessWidget {
+  final double size;
+  final String corner;
+  final ValueGetter<_ScanState> state;
+
+  const _Bracket({
+    required this.size,
+    required this.corner,
+    required this.state,
+  });
+
+  Color _borderColor(_ScanState scanState) {
+    switch (scanState) {
       case _ScanState.idle:
       case _ScanState.scanning:
         return AppColors.primary;
@@ -390,68 +637,62 @@ class _FaceScanScreenState extends State<FaceScanScreen>
     }
   }
 
-  IconData _buttonIcon() {
-    switch (_scanState) {
-      case _ScanState.idle: return Icons.face_retouching_natural;
-      case _ScanState.scanning: return Icons.hourglass_top;
-      case _ScanState.success: return Icons.check_circle;
-      case _ScanState.failed: return Icons.refresh;
-    }
-  }
-
-  String _buttonLabel() {
-    switch (_scanState) {
-      case _ScanState.idle: return 'Start Face Scan';
-      case _ScanState.scanning: return 'Scanning...';
-      case _ScanState.success: return 'Verified!';
-      case _ScanState.failed: return 'Try Again';
-    }
-  }
-
-  List<Widget> _buildCornerBrackets(Color color) {
-    const double size = 30;
-    const double offset = 10.0;
-    return [
-      Positioned(top: offset, left: offset, child: _Bracket(color: color, size: size, corner: 'tl')),
-      Positioned(top: offset, right: offset, child: _Bracket(color: color, size: size, corner: 'tr')),
-      Positioned(bottom: offset, left: offset, child: _Bracket(color: color, size: size, corner: 'bl')),
-      Positioned(bottom: offset, right: offset, child: _Bracket(color: color, size: size, corner: 'br')),
-    ];
-  }
-}
-
-enum _ScanState { idle, scanning, success, failed }
-
-class _Bracket extends StatelessWidget {
-  final Color color;
-  final double size;
-  final String corner;
-  const _Bracket({required this.color, required this.size, required this.corner});
-
   @override
   Widget build(BuildContext context) {
-    return SizedBox(width: size, height: size, child: CustomPaint(painter: _BracketPainter(color, corner)));
+    // الأقواس تستمع لحالة السيرفر والمسح لتلوين الحواف ديناميكياً
+    final currentState = state();
+    return SizedBox(
+      width: size,
+      height: size,
+      child: CustomPaint(
+        painter: _BracketPainter(_borderColor(currentState), corner),
+      ),
+    );
   }
 }
 
 class _BracketPainter extends CustomPainter {
   final Color color;
   final String corner;
+
   _BracketPainter(this.color, this.corner);
 
   @override
   void paint(Canvas canvas, Size size) {
-    final paint = Paint()..color = color..strokeWidth = 3..style = PaintingStyle.stroke..strokeCap = StrokeCap.square;
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 3
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.square;
+
     final path = Path();
     switch (corner) {
-      case 'tl': path.moveTo(size.width, 0); path.lineTo(0, 0); path.lineTo(0, size.height); break;
-      case 'tr': path.moveTo(0, 0); path.lineTo(size.width, 0); path.lineTo(size.width, size.height); break;
-      case 'bl': path.moveTo(0, 0); path.lineTo(0, size.height); path.lineTo(size.width, size.height); break;
-      case 'br': path.moveTo(size.width, 0); path.lineTo(size.width, size.height); path.lineTo(0, size.height); break;
+      case 'tl':
+        path.moveTo(size.width, 0);
+        path.lineTo(0, 0);
+        path.lineTo(0, size.height);
+        break;
+      case 'tr':
+        path.moveTo(0, 0);
+        path.lineTo(size.width, 0);
+        path.lineTo(size.width, size.height);
+        break;
+      case 'bl':
+        path.moveTo(0, 0);
+        path.lineTo(0, size.height);
+        path.lineTo(size.width, size.height);
+        break;
+      case 'br':
+        path.moveTo(size.width, 0);
+        path.lineTo(size.width, size.height);
+        path.lineTo(0, size.height);
+        break;
     }
     canvas.drawPath(path, paint);
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  // نعيد الرسم فقط إذا تغير اللون لتوفير استهلاك المعالج
+  bool shouldRepaint(covariant _BracketPainter oldDelegate) =>
+      oldDelegate.color != color;
 }

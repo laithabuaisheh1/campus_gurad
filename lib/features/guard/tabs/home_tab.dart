@@ -103,7 +103,7 @@ class _HomeTabState extends State<HomeTab> {
                   'assets/images/logo.jpeg',
                   width: 48,
                   height: 48,
-                  errorBuilder: (_, __, ___) => const Icon(
+                  errorBuilder: (_, _, _) => const Icon(
                     Icons.security,
                     color: AppColors.primary,
                     size: 40,

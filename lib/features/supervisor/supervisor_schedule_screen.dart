@@ -169,15 +169,15 @@ class SupervisorScheduleScreen extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: isToday
-              ? AppColors.primary.withOpacity(0.4)
+              ? AppColors.primary.withValues(alpha: 0.4)
               : Colors.grey.shade200,
           width: isToday ? 1.5 : 1,
         ),
         boxShadow: [
           BoxShadow(
             color: isToday
-                ? AppColors.primary.withOpacity(0.06)
-                : Colors.black.withOpacity(0.04),
+                ? AppColors.primary.withValues(alpha: 0.06)
+                : Colors.black.withValues(alpha: 0.04),
             blurRadius: 10,
             offset: const Offset(0, 3),
           ),
@@ -196,7 +196,7 @@ class SupervisorScheduleScreen extends StatelessWidget {
                   height: 44,
                   decoration: BoxDecoration(
                     color: isToday
-                        ? AppColors.primary.withOpacity(0.1)
+                        ? AppColors.primary.withValues(alpha: 0.1)
                         : Colors.grey.shade100,
                     shape: BoxShape.circle,
                   ),
@@ -527,7 +527,7 @@ class SupervisorScheduleScreen extends StatelessWidget {
 
                   // Day dropdown
                   DropdownButtonFormField<String>(
-                    value: selectedDay,
+                    initialValue: selectedDay,
                     decoration: InputDecoration(
                       labelText: 'Day Label',
                       prefixIcon: const Icon(

@@ -1,8 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
-
-import '../../../core/constants/colors.dart';
-import '../../../core/services/sos_service.dart';
+import 'package:campus_guard/core/constants/colors.dart';
+import 'package:campus_guard/core/services/sos_service.dart';
 
 class SosAlertsScreen extends StatelessWidget {
   const SosAlertsScreen({super.key});
@@ -13,7 +12,6 @@ class SosAlertsScreen extends StatelessWidget {
 
     return Scaffold(
       backgroundColor: Colors.white,
-
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
@@ -23,7 +21,6 @@ class SosAlertsScreen extends StatelessWidget {
         ),
         iconTheme: const IconThemeData(color: AppColors.black),
       ),
-
       body: StreamBuilder<QuerySnapshot>(
         stream: sosService.getActiveAlerts(),
         builder: (context, snapshot) {
@@ -35,7 +32,11 @@ class SosAlertsScreen extends StatelessWidget {
             return const Center(
               child: Text(
                 'No Active Alerts',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.grey,
+                ),
               ),
             );
           }
@@ -47,27 +48,34 @@ class SosAlertsScreen extends StatelessWidget {
             itemCount: alerts.length,
             itemBuilder: (context, index) {
               final alert = alerts[index];
-
               final data = alert.data() as Map<String, dynamic>;
 
               final guardName = data['guardName'] ?? 'Unknown Guard';
-              final location = data['location'] ?? 'Unknown Location';
+
+              //  معالجة وقراءة الإحداثيات الحقيقية القادمة من هاتف الحارس
+              String locationText = 'Unknown Location';
+              if (data['latitude'] != null && data['longitude'] != null) {
+                final double lat = (data['latitude'] as num).toDouble();
+                final double lng = (data['longitude'] as num).toDouble();
+                locationText =
+                    "${lat.toStringAsFixed(4)}, ${lng.toStringAsFixed(4)}";
+              } else if (data['location'] != null) {
+                locationText = data['location'].toString();
+              }
 
               return Container(
                 margin: const EdgeInsets.only(bottom: 16),
                 padding: const EdgeInsets.all(18),
-
                 decoration: BoxDecoration(
                   color: Colors.red.shade50,
                   borderRadius: BorderRadius.circular(20),
                   border: Border.all(color: Colors.red.shade200),
                 ),
-
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: const [
+                    const Row(
+                      children: [
                         Icon(
                           Icons.warning_amber_rounded,
                           color: Colors.red,
@@ -84,16 +92,13 @@ class SosAlertsScreen extends StatelessWidget {
                         ),
                       ],
                     ),
-
                     const SizedBox(height: 18),
 
-                    _infoRow('Guard', guardName),
+                    _buildInfoRow('Guard', guardName),
                     const SizedBox(height: 10),
-
-                    _infoRow('Location', location),
+                    _buildInfoRow('Location', locationText),
 
                     const SizedBox(height: 20),
-
                     SizedBox(
                       width: double.infinity,
                       height: 48,
@@ -104,20 +109,18 @@ class SosAlertsScreen extends StatelessWidget {
                           if (context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
-                                content: Text('Alert Resolved'),
+                                content: Text('Alert Resolved Successfully'),
                                 backgroundColor: Colors.green,
                               ),
                             );
                           }
                         },
-
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppColors.black,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(14),
                           ),
                         ),
-
                         child: const Text(
                           'Resolve Alert',
                           style: TextStyle(
@@ -137,14 +140,25 @@ class SosAlertsScreen extends StatelessWidget {
     );
   }
 
-  static Widget _infoRow(String title, String value) {
+  // دالة عرض الأسطر بشكل منسق وآمن من الـ Overflow
+  Widget _buildInfoRow(String title, String value) {
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           '$title: ',
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+          style: const TextStyle(
+            fontWeight: FontWeight.bold,
+            fontSize: 15,
+            color: AppColors.black,
+          ),
         ),
-        Expanded(child: Text(value, style: const TextStyle(fontSize: 15))),
+        Expanded(
+          child: Text(
+            value,
+            style: const TextStyle(fontSize: 15, color: Colors.black87),
+          ),
+        ),
       ],
     );
   }

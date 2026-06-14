@@ -39,7 +39,7 @@ class FeatureCard extends StatelessWidget {
               Image.asset(
                 imagePath,
                 fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => _buildFallbackBg(),
+                errorBuilder: (_, _, _) => _buildFallbackBg(),
               ),
 
               // Dark overlay

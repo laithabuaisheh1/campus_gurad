@@ -198,7 +198,9 @@ class _NetworkPainter extends CustomPainter {
       }
     }
     final dotPaint = Paint()..color = AppColors.primary.withOpacity(0.5);
-    for (final point in points) canvas.drawCircle(point, 3, dotPaint);
+    for (final point in points) {
+      canvas.drawCircle(point, 3, dotPaint);
+    }
   }
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;

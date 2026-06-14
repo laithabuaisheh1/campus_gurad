@@ -10,6 +10,7 @@ class SosService {
     required String guardName,
     required double latitude,
     required double longitude,
+    required String location,
   }) async {
     final uid = _auth.currentUser?.uid ?? '';
 
@@ -18,6 +19,7 @@ class SosService {
       'guardName': guardName,
       'latitude': latitude,
       'longitude': longitude,
+      'location': location,
       'status': 'active',
       'createdAt': FieldValue.serverTimestamp(),
     });
